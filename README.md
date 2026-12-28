@@ -47,4 +47,4 @@ This tool reads listing cards rendered in a browser. Divar may change its page s
 
 ## License
 
-The project is being prepared for open-source release. The proposed MIT license is in `LICENSE-MIT-DRAFT.txt` and is **not yet final**. The maintainer must confirm the copyright holder and year, then rename the file to `LICENSE` before public release. Until a license is added, default copyright rules apply; public visibility alone does not grant reuse rights.
+This project is released under the MIT License. See [LICENSE](LICENSE) for the full license text.
