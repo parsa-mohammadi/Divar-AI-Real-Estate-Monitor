@@ -1,0 +1,17 @@
+{
+  "name": "divar-ai-real-estate-monitor",
+  "version": "1.0.1",
+  "private": true,
+  "description": "Divar AI Real Estate Monitor - browser service and n8n workflow",
+  "main": "divar.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node divar.js",
+    "check": "node --check divar.js"
+  },
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "playwright": "^1.66.1"
+  }
+}

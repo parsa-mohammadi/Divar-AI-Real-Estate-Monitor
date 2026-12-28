@@ -1,0 +1,83 @@
+{
+  "table_name": "divar_property_memory",
+  "source_export_rows": 614,
+  "source_export_columns": 15,
+  "note": "Template only. Real listing rows from the uploaded export are intentionally excluded.",
+  "columns": [
+    {
+      "name": "ad_id",
+      "suggested_type": "String",
+      "purpose": "Unique Divar listing ID"
+    },
+    {
+      "name": "title",
+      "suggested_type": "String",
+      "purpose": "Listing title"
+    },
+    {
+      "name": "district",
+      "suggested_type": "Number",
+      "purpose": "Tehran district number"
+    },
+    {
+      "name": "neighborhood",
+      "suggested_type": "String",
+      "purpose": "Neighborhood name"
+    },
+    {
+      "name": "area",
+      "suggested_type": "Number",
+      "purpose": "Property area in square meters"
+    },
+    {
+      "name": "price",
+      "suggested_type": "Number",
+      "purpose": "Current total price"
+    },
+    {
+      "name": "previous_price",
+      "suggested_type": "Number",
+      "purpose": "Previously observed price"
+    },
+    {
+      "name": "price_per_meter",
+      "suggested_type": "Number",
+      "purpose": "Price per square meter"
+    },
+    {
+      "name": "url",
+      "suggested_type": "String",
+      "purpose": "Divar listing URL"
+    },
+    {
+      "name": "description",
+      "suggested_type": "String",
+      "purpose": "Listing description"
+    },
+    {
+      "name": "detail_status",
+      "suggested_type": "String",
+      "purpose": "Detail extraction status"
+    },
+    {
+      "name": "first_seen",
+      "suggested_type": "String",
+      "purpose": "First-seen ISO timestamp"
+    },
+    {
+      "name": "last_checked",
+      "suggested_type": "String",
+      "purpose": "Last-checked ISO timestamp"
+    },
+    {
+      "name": "sent_at",
+      "suggested_type": "String",
+      "purpose": "Last report-send ISO timestamp"
+    },
+    {
+      "name": "last_sent_price",
+      "suggested_type": "Number",
+      "purpose": "Price included in last sent report"
+    }
+  ]
+}

@@ -1,0 +1,733 @@
+{
+  "name": "Divar AI - Real Estate Monitor",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -1232,
+        96
+      ],
+      "id": "3e05ae8f-149c-466c-bddc-61ebe077f16f",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst districts = {\n  1: [\n    'زعفرانیه','الهیه','تجریش','نیاوران',\n    'فرمانیه','کامرانیه','دزاشیب','دارآباد',\n    'قیطریه','ولنجک','محمودیه','اقدسیه',\n    'آجودانیه','جماران','کاشانک','درکه',\n    'دربند','اوین','سوهانک','ازگل','اراج',\n    'حصار بوعلی','چیذر','گلابدره',\n    'امامزاده قاسم','باغ فردوس',\n    'مینی سیتی','شهرک محلاتی','حکمت'\n  ],\n  2: [\n    'سعادت آباد','شهرک غرب','آسمان','درختی',\n    'شهرآرا','گیشا','کوی نصر','مرزداران',\n    'تهران ویلا','ستارخان','شادمهر',\n    'برق آلستوم','طرشت','توحید','آلستوم',\n    'شهرک آزمایش','فرحزاد','ایوانک',\n    'مدیریت','پرواز','آریاشهر','شهرک هما',\n    'پردیسان','سپهر','دریا','پونک'\n  ],\n  3: [\n    'دروس','میرداماد','ونک','اختیاریه',\n    'قلهک','دولت','داوودیه','جردن',\n    'امانیه','ظفر','زرگنده','کاووسیه',\n    'جلفا','درب دوم','رستم آباد',\n    'سیدخندان','احتشامیه','حسن آباد زرگنده',\n    'شیخ بهایی','آرارات','ده ونک',\n    'اختیاریه جنوبی','اختیاریه شمالی'\n  ]\n};\n\nfunction normalize(text) {\n  return String(text || '')\n    .replace(/ي/g, 'ی')\n    .replace(/ك/g, 'ک')\n    .replace(/[\\u200c\\u200d\\s]/g, '')\n    .trim();\n}\n\nconst lookup = new Map();\n\nfor (const [district, names] of Object.entries(districts)) {\n  for (const name of names) {\n    lookup.set(normalize(name), Number(district));\n  }\n}\n\nreturn $input.all().map(item => {\n  const ad = item.json;\n  const district = lookup.get(\n    normalize(ad.neighborhood)\n  ) || null;\n\n  return {\n    json: {\n      ...ad,\n      district,\n      district_status: district\n        ? 'matched'\n        : 'unclassified'\n    }\n  };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -784,
+        128
+      ],
+      "id": "e38216b9-90ba-49f4-98d7-68882ccf71be",
+      "name": "Filter Tehran Districts"
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": "SELECT_YOUR_OWN_DIVAR_PROPERTY_MEMORY_TABLE",
+          "cachedResultUrl": ""
+        },
+        "returnAll": true
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        -672,
+        0
+      ],
+      "id": "38a981c8-f730-48b4-995e-94a3a6f64e6e",
+      "name": "Read Property Memory",
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst ads = $('Filter Tehran Districts')\n  .all().map(item => item.json);\n\nconst memory = $input.all()\n  .map(item => item.json)\n  .filter(item => item.ad_id);\n\nconst memoryMap = new Map(\n  memory.map(item => [item.ad_id, item])\n);\n\nconst now = new Date().toISOString();\nconst seen = new Set();\nconst results = [];\n\nfor (const ad of ads) {\n\n  if (!ad.id || seen.has(ad.id)) continue;\n\n  seen.add(ad.id);\n\n  const old = memoryMap.get(ad.id);\n\n  const validPrice =\n    Number.isFinite(ad.price) && ad.price > 0;\n\n  const oldPrice = old?.price ?? null;\n\n  const price = validPrice\n    ? ad.price\n    : oldPrice;\n\n  const priceChanged =\n    !!old &&\n    validPrice &&\n    oldPrice !== null &&\n    price !== oldPrice;\n\n  const priceDiscovered =\n    !!old &&\n    validPrice &&\n    oldPrice === null;\n\n  let status = 'unchanged';\n\n  if (!old) status = 'new';\n  else if (priceChanged) status = 'price_changed';\n  else if (priceDiscovered) status = 'price_discovered';\n\n  const needsNotification =\n    !old?.sent_at ||\n    (\n      validPrice &&\n      price !== old?.last_sent_price\n    );\n\n  results.push({\n    json: {\n      ...ad,\n\n      ad_id: ad.id,\n\n      district:\n        ad.district ?? old?.district ?? null,\n\n      neighborhood:\n        ad.neighborhood || old?.neighborhood || null,\n\n      area:\n        ad.area ?? old?.area ?? null,\n\n      price,\n\n      previous_price: priceChanged\n        ? oldPrice\n        : old?.previous_price ?? null,\n\n      price_per_meter:\n        validPrice && price !== oldPrice\n          ? null\n          : old?.price_per_meter ?? null,\n\n      description:\n        ad.description || old?.description || null,\n\n      first_seen:\n        old?.first_seen || now,\n\n      last_checked: now,\n\n      sent_at:\n        old?.sent_at || null,\n\n      last_sent_price:\n        old?.last_sent_price ?? null,\n\n      memory_status: status,\n\n      is_new: !old,\n\n      price_changed: priceChanged,\n\n      needs_notification: needsNotification\n    }\n  });\n}\n\nreturn results;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -560,
+        128
+      ],
+      "id": "e857b8e0-120a-4cb9-809c-325812f0e42d",
+      "name": "Check Property Memory"
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": "SELECT_YOUR_OWN_DIVAR_PROPERTY_MEMORY_TABLE",
+          "cachedResultUrl": ""
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "ad_id",
+              "keyValue": "={{ $json.ad_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "ad_id",
+              "displayName": "ad_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "title",
+              "displayName": "title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "district",
+              "displayName": "district",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "neighborhood",
+              "displayName": "neighborhood",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "area",
+              "displayName": "area",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "price",
+              "displayName": "price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "previous_price",
+              "displayName": "previous_price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "price_per_meter",
+              "displayName": "price_per_meter",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "url",
+              "displayName": "url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "description",
+              "displayName": "description",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "detail_status",
+              "displayName": "detail_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "first_seen",
+              "displayName": "first_seen",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "last_checked",
+              "displayName": "last_checked",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "sent_at",
+              "displayName": "sent_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "last_sent_price",
+              "displayName": "last_sent_price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        -336,
+        128
+      ],
+      "id": "1c0b8893-92e4-4708-9cb3-5cad5823145d",
+      "name": "Save Property Memory"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst columns = [\n  'ad_id',\n  'title',\n  'district',\n  'neighborhood',\n  'area',\n  'price',\n  'previous_price',\n  'price_per_meter',\n  'url',\n  'description',\n  'detail_status',\n  'first_seen',\n  'last_checked',\n  'sent_at',\n  'last_sent_price'\n];\n\nreturn $input.all().map((item, index) => ({\n  json: Object.fromEntries(\n    columns.map(key => [\n      key, item.json[key] ?? null\n    ])\n  ),\n  pairedItem: { item: index }\n}));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -448,
+        16
+      ],
+      "id": "b9a86237-ab86-48b8-b7b2-1325b4d1ee42",
+      "name": "Prepare Property Memory"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst all = $('Check Property Memory')\n  .all().map(item => item.json);\n\nconst ads = all.filter(a => a.needs_notification);\n\nif (!ads.length) return [];\n\nads.sort((a, b) =>\n  (a.district || 99) - (b.district || 99)\n);\n\nconst newCount = ads.filter(a => !a.sent_at).length;\n\nconst changedCount = ads.filter(a =>\n  a.sent_at && a.price !== a.last_sent_price\n).length;\n\nconst incompleteCount = ads.filter(a =>\n  !a.price || !a.area || !a.neighborhood\n).length;\n\nconst scan = $('HTTP Request2').first().json;\n\nconst esc = s => String(s ?? '')\n  .replace(/&/g, '&amp;')\n  .replace(/</g, '&lt;')\n  .replace(/>/g, '&gt;')\n  .replace(/\"/g, '&quot;');\n\nconst fmt = n => n == null\n  ? 'نامشخص'\n  : Number(n).toLocaleString('fa-IR');\n\nconst date = new Date().toLocaleString('fa-IR', {\n  timeZone: 'Asia/Tehran'\n});\n\nconst cards = ads.map((a, i) => {\n\n  const status = !a.sent_at\n    ? 'آگهی جدید'\n    : 'به‌روزرسانی قیمت';\n\n  const link = /^https:\\/\\/divar\\.ir\\/v\\//.test(a.url)\n    ? esc(a.url)\n    : '#';\n\n  return `\n  <article>\n    <span class=\"status\">${status}</span>\n\n    <h3>${i + 1}. ${esc(a.title)}</h3>\n\n    <div class=\"details\">\n      <p>محله: ${esc(a.neighborhood || 'نامشخص')}</p>\n      <p>منطقه: ${a.district || 'طبقه‌بندی نشده'}</p>\n      <p>متراژ: ${fmt(a.area)} متر</p>\n      <p>آخرین قیمت ثبت‌شده: ${fmt(a.price)} تومان</p>\n      ${a.sent_at && a.last_sent_price != null\n        ? `<p>قیمت گزارش قبلی: ${fmt(a.last_sent_price)} تومان</p>`\n        : ''}\n    </div>\n\n    <a href=\"${link}\" target=\"_blank\"\n       rel=\"noopener noreferrer\">\n      مشاهده آگهی در دیوار\n    </a>\n  </article>`;\n}).join('');\n\nconst html = `\n<!DOCTYPE html>\n<html lang=\"fa\" dir=\"rtl\">\n<head>\n<meta charset=\"UTF-8\">\n<meta name=\"viewport\"\n      content=\"width=device-width, initial-scale=1\">\n<title>گزارش املاک کلنگی تهران</title>\n\n<style>\n* { box-sizing: border-box; }\nbody {\n  background: #0f172a;\n  color: #e2e8f0;\n  font-family: Tahoma, Arial, sans-serif;\n  max-width: 1000px;\n  margin: auto;\n  padding: 16px;\n  line-height: 1.9;\n}\nheader, article {\n  background: #1e293b;\n  padding: 20px;\n  border: 1px solid #334155;\n  border-radius: 14px;\n  margin-bottom: 14px;\n}\nh1 { color: #f8fafc; font-size: 23px; }\nh3 { font-size: 17px; }\n.summary {\n  display: grid;\n  grid-template-columns: repeat(2, 1fr);\n  gap: 10px;\n}\n.stat {\n  background: #0f172a;\n  padding: 12px;\n  border-radius: 10px;\n}\n.stat strong {\n  display: block;\n  font-size: 25px;\n  color: #38bdf8;\n}\n.status {\n  color: #4ade80;\n  font-size: 12px;\n}\n.details p { margin: 4px 0; }\na {\n  display: block;\n  background: #15803d;\n  color: white;\n  text-align: center;\n  padding: 10px;\n  border-radius: 8px;\n  text-decoration: none;\n  margin-top: 15px;\n}\nfooter {\n  color: #94a3b8;\n  font-size: 12px;\n}\n</style>\n</head>\n\n<body>\n\n<header>\n  <h1>گزارش املاک کلنگی تهران</h1>\n  <p>${date}</p>\n\n  <div class=\"summary\">\n    <div class=\"stat\">\n      <strong>${fmt(all.length)}</strong>\n      آگهی اسکن‌شده\n    </div>\n\n    <div class=\"stat\">\n      <strong>${fmt(ads.length)}</strong>\n      آگهی قابل گزارش\n    </div>\n\n    <div class=\"stat\">\n      <strong>${fmt(newCount)}</strong>\n      آگهی جدید\n    </div>\n\n    <div class=\"stat\">\n      <strong>${fmt(changedCount)}</strong>\n      به‌روزرسانی قیمت\n    </div>\n  </div>\n\n  <p>تعداد اسکرول: ${fmt(scan.scrolls)}</p>\n  <p>آگهی با اطلاعات ناقص: ${fmt(incompleteCount)}</p>\n</header>\n\n${cards}\n\n<footer>\n  منبع: دیوار ـ اسکن مستقیم مرورگر\n  <p>علت توقف اسکن: ${esc(scan.stop_reason)}</p>\n  <p>\n    اطلاعات ناقص مانع گزارش آگهی نیست.\n    قیمت‌ها آخرین قیمت ثبت‌شده هستند.\n    طبقه‌بندی مناطق تقریبی است.\n    دریافت تمام آگهی‌های موجود تضمین نمی‌شود.\n  </p>\n</footer>\n\n</body>\n</html>`;\n\nreturn [{\n  json: {\n    report_html: html,\n    total_ads: ads.length,\n    new_count: newCount,\n    changed_count: changedCount,\n    incomplete_count: incompleteCount,\n\n    notified_ads: ads.map(a => ({\n      ad_id: a.ad_id,\n      price: a.price\n    })),\n\n    generated_at: new Date().toISOString()\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -224,
+        16
+      ],
+      "id": "8f487012-b429-494e-b780-c1facd20b877",
+      "name": "Generate Property Report"
+    },
+    {
+      "parameters": {
+        "operation": "toText",
+        "sourceProperty": "report_html",
+        "options": {
+          "fileName": "Divar-Property-Report.html"
+        }
+      },
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.2,
+      "position": [
+        -112,
+        144
+      ],
+      "id": "e86dbde0-ee0f-465b-a684-0fcfaf68fa95",
+      "name": "Convert to File"
+    },
+    {
+      "parameters": {
+        "operation": "sendDocument",
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "binaryData": true,
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        32
+      ],
+      "id": "c5b070dc-73d6-4577-8bff-1a13d9dbdf69",
+      "name": "Send a document",
+      "webhookId": "22be79aa-a750-43e0-a251-21048c6999c2"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst response = $input.first().json;\n\nif (response.ok !== true) {\n  throw new Error('Telegram delivery not confirmed');\n}\n\nconst report = $('Generate Property Report')\n  .first().json;\n\nconst ads = report.notified_ads || [];\nconst now = new Date().toISOString();\n\nreturn ads.map(ad => ({\n  json: {\n    ad_id: ad.ad_id,\n    last_sent_price: ad.price ?? null,\n    sent_at: now\n  }\n}));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        112,
+        144
+      ],
+      "id": "5207716c-6f9a-4b40-8156-e9c830462c07",
+      "name": "Prepare Sent Memory"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": "SELECT_YOUR_OWN_DIVAR_PROPERTY_MEMORY_TABLE",
+          "cachedResultUrl": ""
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "ad_id",
+              "keyValue": "={{ $json.ad_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "ad_id",
+              "displayName": "ad_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "title",
+              "displayName": "title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "district",
+              "displayName": "district",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "neighborhood",
+              "displayName": "neighborhood",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "area",
+              "displayName": "area",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "price",
+              "displayName": "price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "previous_price",
+              "displayName": "previous_price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "price_per_meter",
+              "displayName": "price_per_meter",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "url",
+              "displayName": "url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "description",
+              "displayName": "description",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "detail_status",
+              "displayName": "detail_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "first_seen",
+              "displayName": "first_seen",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "last_checked",
+              "displayName": "last_checked",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "sent_at",
+              "displayName": "sent_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "last_sent_price",
+              "displayName": "last_sent_price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        256,
+        48
+      ],
+      "id": "8d31ee3b-0dc7-4333-b258-94be498f382d",
+      "name": "Mark Properties as Sent"
+    },
+    {
+      "parameters": {
+        "url": "http://host.docker.internal:3003/divar",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {}
+          ]
+        },
+        "options": {
+          "timeout": 1800000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-api-key",
+              "value": "REPLACE_WITH_YOUR_OWN_DIVAR_API_KEY"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        -1024,
+        128
+      ],
+      "id": "515e1e2a-c587-498e-8a00-a5fcf4f765d1",
+      "name": "HTTP Request2"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst ads = $input.first().json.ads || [];\n\nfunction digits(text) {\n  return String(text || '')\n    .replace(/[۰-۹]/g, d =>\n      '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))\n    .replace(/[٠-٩]/g, d =>\n      '٠١٢٣٤٥٦٧٨٩'.indexOf(d));\n}\n\nreturn ads.map(ad => {\n  const raw = digits(ad.raw_text);\n  const lines = raw.split('\\n');\n\n  const priceLine = lines.find(\n    l => /^[\\d,٬]+\\s*تومان/.test(l.trim())\n  );\n\n  const price = priceLine\n    ? Number(priceLine.replace(/[^\\d]/g, ''))\n    : null;\n\n  const locationLine = lines\n    .slice(1)\n    .reverse()\n    .find(l => l.includes(' در '));\n\n  const neighborhood = locationLine\n    ? locationLine.split(' در ').pop().trim()\n    : null;\n\n  const area = digits(ad.title)\n    .match(/(\\d+)\\s*متر/);\n\n  return {\n    json: {\n      id: ad.id,\n      title: ad.title,\n      url: ad.url,\n      neighborhood,\n      price,\n      area: area ? Number(area[1]) : null,\n      description: ad.raw_text,\n      detail_status: 'listing_only',\n      checked_at: new Date().toISOString()\n    }\n  };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -912,
+        0
+      ],
+      "id": "752332ea-1f22-4f41-aab5-bc233ff8af85",
+      "name": "Extract Browser Listings"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -1216,
+        240
+      ],
+      "id": "79aac4bd-c453-4222-8030-1226eb7b850d",
+      "name": "Schedule Trigger"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Tehran Districts": {
+      "main": [
+        [
+          {
+            "node": "Read Property Memory",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Property Memory": {
+      "main": [
+        [
+          {
+            "node": "Check Property Memory",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Property Memory": {
+      "main": [
+        [
+          {
+            "node": "Prepare Property Memory",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Property Memory": {
+      "main": [
+        [
+          {
+            "node": "Save Property Memory",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Property Memory": {
+      "main": [
+        [
+          {
+            "node": "Generate Property Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Property Report": {
+      "main": [
+        [
+          {
+            "node": "Convert to File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Convert to File": {
+      "main": [
+        [
+          {
+            "node": "Send a document",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send a document": {
+      "main": [
+        [
+          {
+            "node": "Prepare Sent Memory",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Sent Memory": {
+      "main": [
+        [
+          {
+            "node": "Mark Properties as Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request2": {
+      "main": [
+        [
+          {
+            "node": "Extract Browser Listings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Browser Listings": {
+      "main": [
+        [
+          {
+            "node": "Filter Tehran Districts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "nodeGroups": [],
+  "tags": []
+}
